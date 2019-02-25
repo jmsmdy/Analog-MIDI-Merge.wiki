@@ -41,3 +41,60 @@ This information is available on page 257 of the ATmega328 datasheet, but we're 
 | :----: | :---------: |
 | ACME=1 | Muxing Enabled  |
 | ADTS=000 | ADC Auto Trigger Source Selection <br/> 000 = Free running mode <br/> Free running mode automatically triggers the next conversion when the previous one is finished.  |
+
+## Example Code for Non-Blocking Analog Reads
+
+```C
+// Analog Input Variables
+char analogInputSelected = 0;                  
+unsigned int analogVal[8] = {0,0,0,0,0,0,0,0};
+
+void setup() {
+  ADMUX = 0x40 + analogInputSelected;  // 0x40 = 0100000 (Default voltage; Right-adjust)
+  ADCSRA = 0xAF;   // 0xAF = 10101111 (ADC On; Auto Trigger On; Interrupt Enabled; Clock Division = 128)
+  ADCSRB = 0x40;   // 0x40 = 0100000 (Muxing On; Free running mode)
+  bitWrite(ADCSRA, 6, 1);  // Start Conversion by Setting ADSC=1 in ADCSRA
+  sei();                   // Enable Global Interrupts 
+  Serial.begin(9600); 
+  Serial.println("Serial Communication Started");
+} /* Decreasing the last three bits of ADCSRA will increase the speed of the ADC, but
+     will lose some accuracy. You might want to experiment to find the right balance. */
+
+void loop() {
+  char i;
+  unsigned long int delaytracker = 0; // Used delay printing to serial
+  
+  if ( millis() - delaytracker > 1000 ) { // If we've waited at least one second...
+    delaytracker = millis();
+    Serial.print("Values on A0 ... A7: ");
+    for (i = 0; i < 8; i++) {             // Print all the values
+      Serial.print(analogVal[i], HEX);  
+      Serial.print("---");
+    }
+    Serial.println("");
+  }
+  /*Put any code you like here! You can read the values in the array analogVal,
+    use them to perform additional calculations. They will update continuously
+    in the background, and code here will not be delayed by lengthy analog reads.*/
+}
+
+
+////////////////////////////////////////
+//**********Interrupt Routine*********//
+//***ADC is in continuous read mode***//
+//*Routine triggers when ADC is ready*//
+//*Result stored in analogInput array*//
+////////////////////////////////////////
+ISR(ADC_vect) {
+  analogVal[analogInputSelected] = ADCL;       // Store least significant bits
+  analogVal[analogInputSelected] += ADCH << 8; // Store most significant bits
+
+  analogInputSelected = (analogInputSelected + 1) % 8; // Select next input pin 
+  ADMUX = 0x40 + analogInputSelected; // Tell ADC to read selected pin
+}
+
+/* If you only need a few pins, you can speed up the rate at which pins are read
+   by using a different method to choose the next input pin here which skips the
+   pins you don't need to read. */
+```
+
